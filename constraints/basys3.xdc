@@ -7,8 +7,8 @@ create_clock -period 10.000 -name sys_clk_pin -waveform {0.000 5.000} -add [get_
 
 ## Buttons
 # btnC - Center button (Reset)
-set_property PACKAGE_PIN U18 [get_ports rst]
-    set_property IOSTANDARD LVCMOS33 [get_ports rst]
+set_property PACKAGE_PIN U18 [get_ports btnC]
+    set_property IOSTANDARD LVCMOS33 [get_ports btnC]
 
 # btnU - Up button (Nickel = 5¢)
 set_property PACKAGE_PIN T18 [get_ports btnN]
