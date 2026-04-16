@@ -1,0 +1,48 @@
+name: Verilog Testbench
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  test-fsmd:
+    name: Test vending_fsmd
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: Compile and run FSMD testbench
+        run: |
+          iverilog -g2012 -o sim.vvp \
+            rtl/vending_fsmd.v \
+            tb/vending_fsmd_tb.v
+          vvp sim.vvp | tee output.txt
+          grep -q "ALL TESTS PASS" output.txt
+
+  build-top:
+    name: Compile vending_top (lint check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: Compile full top-level
+        run: |
+          iverilog -g2012 -o top.vvp \
+            rtl/vending_top.v \
+            rtl/vending_fsmd.v \
+            rtl/debounced_edge_detector.v \
+            rtl/double_dabble_14bit.v \
+            rtl/hex_tdm.v \
+            rtl/counter.v \
+            rtl/tdm_scan.v \
+            rtl/anode_decode.v \
+            rtl/digit_mux.v \
+            rtl/hex_to_7seg.v
