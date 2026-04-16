@@ -54,6 +54,32 @@ vending_top (board interface -- YOU COMPLETE)
     └── hex_to_7seg
 ```
 
+### Signal Flow: Buttons -> FSMD
+
+The FSMD expects two clean signals that describe coin insertion:
+
+| Signal | What it means |
+|--------|---------------|
+| `coin_pulse` (1 bit) | "Any coin button just fired." Exactly one clock cycle wide. |
+| `coin_val` (7 bits)  | The value of *that* coin -- 5, 10, or 25 cents. |
+
+Physical buttons don't come in that form -- they're **noisy** (mechanical bounce can make one press look like a dozen), and there are **three separate buttons** (btnN, btnD, btnQ), not one combined line. The top-level module bridges that gap:
+
+```
+btnN (raw)  --> debounced_edge_detector --> pulse_n ---+
+btnD (raw)  --> debounced_edge_detector --> pulse_d ---+--> coin_pulse
+btnQ (raw)  --> debounced_edge_detector --> pulse_q ---+        \
+                                                                 \  (feeds FSMD)
+                                  +-- if pulse_q -> 25           /
+                                  +-- if pulse_d -> 10  ----> coin_val
+                                  +-- if pulse_n ->  5          /
+                                  +-- else       ->  0
+```
+
+Each `debounced_edge_detector` watches one raw button and emits a **single 1-cycle pulse** on each clean press. ORing the three pulses gives `coin_pulse` ("a coin was inserted"), and a small priority mux picks `coin_val` based on which button fired. Keeping this plumbing in `vending_top.v` means the FSMD can just read "a coin of value X arrived" without worrying about bounce or multi-button logic.
+
+This is exactly the work you'll do in TODOs 2 and 3 of `vending_top.v` -- instantiate the three debouncers and build `coin_pulse` + `coin_val`.
+
 ---
 
 ## Pre-Lab / Background
