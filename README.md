@@ -1,256 +1,131 @@
-# Lab 10: Vending Machine FSMD
+# Lab 10: Vending Machine (One FSMD)
+
+The state diagram is `docs/vending_fsm_simplified.png`. The interactive guide is linked from the Canvas assignment.
 
 ## Overview
 
-In this lab, you will complete a single-FSMD vending machine. Unlike Lab 9 (which split the controller and datapath into two modules), here the **finite state machine and datapath are fused into one module** -- a "fused FSMD." This is the textbook FSMD form: each state bubble in the diagram has its register-transfer actions written right next to it.
+A vending machine sells one item for **75 cents**. Press the nickel, dime and quarter buttons and the display counts your money. At 75 cents or more it vends: the display shows **FOOd** for 2 seconds, then **C0** and your change for 2 seconds, then goes back to 0000 for the next customer.
 
-You will complete two files -- the FSMD itself and the top-level module that wires it to the Basys3 board. All other modules (debouncer, BCD converter, 7-segment TDM driver) are provided.
+In Lab 9 you split a design into two modules: a controller that decided *when*, and a datapath you drew part by part (registers, a mux, comparators), joined by control wires like `st_inc` and `m_load`. That is a good way to *see* the hardware. Working designers usually write it more compactly:
 
-**State Diagram (5 states):**
+- **One module, an FSMD.** The state register and the data registers live together.
+- **No control wires.** Each data register reads `state` directly: `case (state) ... COLLECT: money <= money + coin_val;`
+- **The tools build the datapath.** You write `+`, `-` and `>=`; synthesis builds the adder, the subtractor, the comparators and the muxes. You never draw or instantiate them.
 
-```
-                              +-------+
-                              | WAIT  |   MONEY=0, CHANGE=0, DTIME=0, DISP=0
-                              +-------+
-                                  | (auto-advance)
-                                  v
-            (MONEY < PRICE) +---------+
-                  +---------| COLLECT |   on coin_pulse: MONEY <= MONEY + COIN_VAL
-                  |         +---------+
-                  v              | (MONEY >= PRICE)
-                  +------------->|
-                                  v
-                              +-------+
-                              | VEND  |   CHANGE <= MONEY - PRICE,  vend = 1
-                              +-------+
-                                  |
-                                  v
-            (DTIME < DVAL) +-------+
-                  +--------| DISP1 |   show "FOOd"
-                  |        +-------+
-                  v            | (DTIME == DVAL)
-                  +----------->|
-                                v
-            (DTIME < DVAL) +-------+
-                  +--------| DISP2 |   show "C0" + CHANGE
-                  |        +-------+
-                  v            | (DTIME == DVAL)
-                  +----------->|
-                                v
-                            (back to WAIT)
-```
+| What | Points | Due |
+|---|---|---|
+| Write the FSMD and the top module, pass both CI jobs, demo the board | 100 | see Canvas |
 
-**Design Hierarchy:**
-```
-vending_top (board interface -- YOU COMPLETE)
-├── debounced_edge_detector x3   (one per coin button, provided)
-├── vending_fsmd                  (5-state FSMD -- YOU COMPLETE)
-├── double_dabble_14bit           (binary -> BCD, provided)
-└── hex_tdm                       (4-digit 7-segment driver, provided)
-    ├── counter
-    ├── tdm_scan
-    ├── anode_decode
-    ├── digit_mux
-    └── hex_to_7seg
-```
-
-### Signal Flow: Buttons -> FSMD
-
-The FSMD expects two clean signals that describe coin insertion:
-
-| Signal | What it means |
-|--------|---------------|
-| `coin_pulse` (1 bit) | "Any coin button just fired." Exactly one clock cycle wide. |
-| `coin_val` (7 bits)  | The value of *that* coin -- 5, 10, or 25 cents. |
-
-Physical buttons don't come in that form -- they're **noisy** (mechanical bounce can make one press look like a dozen), and there are **three separate buttons** (btnN, btnD, btnQ), not one combined line. The top-level module bridges that gap:
-
-```
-btnN (raw)  --> debounced_edge_detector --> pulse_n ---+
-btnD (raw)  --> debounced_edge_detector --> pulse_d ---+--> coin_pulse
-btnQ (raw)  --> debounced_edge_detector --> pulse_q ---+        \
-                                                                 \  (feeds FSMD)
-                                  +-- if pulse_q -> 25           /
-                                  +-- if pulse_d -> 10  ----> coin_val
-                                  +-- if pulse_n ->  5          /
-                                  +-- else       ->  0
-```
-
-Each `debounced_edge_detector` watches one raw button and emits a **single 1-cycle pulse** on each clean press. ORing the three pulses gives `coin_pulse` ("a coin was inserted"), and a small priority mux picks `coin_val` based on which button fired. Keeping this plumbing in `vending_top.v` means the FSMD can just read "a coin of value X arrived" without worrying about bounce or multi-button logic.
-
-This is exactly the work you'll do in TODOs 2 and 3 of `vending_top.v` -- instantiate the three debouncers and build `coin_pulse` + `coin_val`.
+**Late policy:** 10% of the possible points per day late (any part of a day counts as a day). For GitHub-graded work, the time of your last push is the submission time.
 
 ---
 
-## Pre-Lab / Background
-
-Read the **simplified state diagram** image (`vending_fsm_simplified.png` in the parent `Lab10/` directory). Each state bubble is annotated with its register-transfer actions -- those become the body of `always` blocks inside `vending_fsmd.v`.
-
-Key idea: a **fused FSMD** keeps the state register, next-state logic, datapath registers, and output logic all in the *same* module. The state register decides what the datapath does each cycle. This contrasts with Lab 9's split style, where control and data lived in separate modules.
-
----
-
-## Your Tasks
-
-1. **Complete `rtl/vending_fsmd.v`** -- Implement the 5-state FSM, the three datapath registers (money, change, dtime), and the Moore output logic.
-2. **Complete `rtl/vending_top.v`** -- Declare internal wires, build the coin pulse and value mux, and instantiate the FSMD plus the BCD/display chain.
-
----
-
-## Lab Activities
-
-### Step 1: Vivado Project Setup
-- [ ] Clone or download the Lab 10 template files
-- [ ] Launch Vivado and create a new project
-- [ ] Set the project location *outside* of the template directory
-- [ ] Add all `.v` files from `rtl/` as **design sources**
-- [ ] Add `tb/vending_fsmd_tb.v` as **simulation source**
-- [ ] Add `constraints/basys3.xdc`
-- [ ] Select the Basys3 board as target
-
-### Step 2: Study the Provided State Diagram
-- [ ] Open `vending_fsm_simplified.png` (in the parent `Lab10/` folder)
-- [ ] For each state bubble, identify:
-  - The state name (WAIT, COLLECT, VEND, DISP1, DISP2)
-  - The register-transfer actions
-  - The exit conditions on outgoing arrows
-- [ ] Read the worked example (the WAIT state transition) at the top of `vending_fsmd.v`
-
-### Step 3: Implement the FSMD
-- [ ] Open `rtl/vending_fsmd.v`
-- [ ] Search for `// TODO 1: State encoding` -- declare the 5 state localparams
-- [ ] Search for `// TODO 2: State register` -- write the synchronous state register with reset to WAIT
-- [ ] Search for `// TODO 3: Next-state logic` -- complete the case statement (WAIT branch is provided as an example)
-- [ ] Search for `// TODO 4: money register` -- accumulate on `coin_pulse` while in COLLECT, clear in WAIT
-- [ ] Search for `// TODO 5: change register` -- latch `money - PRICE` in VEND, clear in WAIT
-- [ ] Search for `// TODO 6: dtime counter` -- reset on entry to DISP1/DISP2, increment while staying
-- [ ] Search for `// TODO 7: vend output` -- assert during VEND state
-- [ ] Search for `// TODO 8: disp/disp_mode outputs` -- pick the right value and mode per state
-
-### Step 4: Wire Up the Top
-- [ ] Open `rtl/vending_top.v`
-- [ ] Search for `// TODO 1: internal wires` -- declare the wires the FSMD and display chain will share
-- [ ] Search for `// TODO 2: debouncers` -- instantiate three `debounced_edge_detector` modules
-- [ ] Search for `// TODO 3: coin combine` -- OR the three pulses; build the coin_val priority mux
-- [ ] Search for `// TODO 4: FSMD instance` -- instantiate `vending_fsmd` with the wires above
-- [ ] Search for `// TODO 5: BCD` -- instantiate `double_dabble_14bit`
-- [ ] Search for `// TODO 6: disp_word` -- build the 16-bit packed nibble vector based on `disp_mode`
-- [ ] Search for `// TODO 7: hex_tdm` -- instantiate the 7-segment driver
-- [ ] Search for `// TODO 8: led` -- drive `led[0]` from `vend`
-
-### Step 5: Simulation
-- [ ] Set `vending_fsmd_tb` as the simulation top module
-- [ ] Run behavioral simulation
-- [ ] Verify the testbench prints **ALL TESTS PASS**
-- [ ] If a test fails, read the message: it tells you which state/value was wrong and what was expected
-- [ ] Fix any failures before proceeding to hardware
-
-### Step 6: Hardware Implementation
-- [ ] Set `vending_top` as the synthesis top module
-- [ ] Synthesize, implement, and generate bitstream
-- [ ] Program the Basys3
-- [ ] Press **btnC** to reset
-- [ ] Press **btnU/btnL/btnR** (nickel/dime/quarter) to insert coins
-- [ ] Verify the 7-segment shows the running money total
-- [ ] Insert enough coins to reach 75 cents -- verify:
-  - The display switches to **FOOd** for ~2 seconds
-  - Then to **C0xx** showing change for ~2 seconds
-  - Then back to 0
-  - **led[0]** pulses during the dispense cycle
-
----
-
-## Checking Your Work
-
-When you push your code, GitHub Actions will compile and test your design:
-
-| CI Job | What It Tests | Files Compiled |
-|--------|---------------|----------------|
-| `test-fsmd` | The 5-state FSM and all three datapath registers | `rtl/vending_fsmd.v` + `tb/vending_fsmd_tb.v` |
-| `build-top` | Lint compile of the full board-level wrap (catches port mismatches) | All `rtl/*.v` |
-
-The `test-fsmd` job must show **ALL TESTS PASS** for full credit. The testbench runs 22 checks covering reset behavior, coin accumulation, exact and overpaid vending, and the display sequence.
-
----
-
-## File Structure
+## How the Pieces Fit Together
 
 ```
-Lab10_Project/
-├── README.md                        # This file
-├── rtl/
-│   ├── vending_fsmd.v               # FSMD (YOU COMPLETE)
-│   ├── vending_top.v                # Board top (YOU COMPLETE)
-│   ├── debounced_edge_detector.v    # Button debouncer (provided)
-│   ├── double_dabble_14bit.v        # Binary -> BCD (provided)
-│   ├── hex_tdm.v                    # 7-seg TDM wrapper (provided)
-│   ├── counter.v                    # Clock divider (provided)
-│   ├── tdm_scan.v                   # Scan index (provided)
-│   ├── anode_decode.v               # Anode decoder (provided)
-│   ├── digit_mux.v                  # Nibble mux (provided)
-│   └── hex_to_7seg.v                # Hex -> 7-seg decoder (provided)
-├── tb/
-│   └── vending_fsmd_tb.v            # Self-checking testbench (provided)
-├── constraints/
-│   └── basys3.xdc                   # Pin assignments (provided)
-└── .github/workflows/
-    └── test.yml                     # CI -- auto-tests on push
+ state diagram (docs/vending_fsm_simplified.png)
+   arrows + bubbles      ──> rtl/vending_fsmd.v  control half (TODO 1-3) ─┐
+   register transfers    ──> rtl/vending_fsmd.v  data half    (TODO 4-6) ─┴> test-fsmd
+ buttons, display        ──> rtl/vending_top.v   (TODO 1-3)               ──> test-top, demo
+```
+
+| From | Becomes | You write | Tested by |
+|---|---|---|---|
+| the diagram's bubbles and arrows | the **control half** of `rtl/vending_fsmd.v` | state register, next-state logic, Moore outputs | `test-fsmd` |
+| the transfers written next to each bubble | the **data half** of `rtl/vending_fsmd.v` | the `money`, `change` and display-timer registers | `test-fsmd` |
+| the board: 3 coin buttons, 7-segment display | `rtl/vending_top.v` | 2 debouncers + coin logic, the FSMD instance, the display word | `test-top`, the board |
+
+The debouncer, the binary-to-BCD converter and the 7-segment driver are provided: the same modules as Labs 7 and 8.
+
+---
+
+## Files
+
+```
+rtl/vending_fsmd.v      YOU COMPLETE (TODO 1-6)
+rtl/vending_top.v       YOU COMPLETE (TODO 1-3)
+rtl/debounced_edge_detector.v, double_dabble_14bit.v,
+    hex_tdm.v, counter.v, tdm_scan.v, anode_decode.v,
+    digit_mux.v, hex_to_7seg.v                       provided
+tb/vending_fsmd_tb.v    FSMD unit test (33 checks)   provided
+tb/vending_top_tb.v     system test (15 checks)      provided
+constraints/basys3.xdc                                provided
 ```
 
 ---
 
-## Hardware Interface
+## What You Edit
 
-### Inputs
-| Port  | Pin | Description                       |
-|-------|-----|-----------------------------------|
-| `clk` | W5  | 100 MHz system clock              |
-| `btnC`| U18 | Center button = synchronous reset |
-| `btnN`| T18 | Up button    = nickel (5 cents)   |
-| `btnD`| W19 | Left button  = dime   (10 cents)  |
-| `btnQ`| T17 | Right button = quarter (25 cents) |
+Every place you write code is marked `// TODO`. Everything else is provided. Do not edit anything in `.github/` or `tb/`.
 
-### Outputs
-| Port      | Pins        | Description                                  |
-|-----------|-------------|----------------------------------------------|
-| `seg[6:0]`| W7..U7      | 7-segment cathodes (active-low)              |
-| `an[3:0]` | U2..W4      | 7-segment anodes (active-low)                |
-| `led[0]`  | U16         | Vend dispense indicator (high during VEND)   |
-| `led[4:1]`| E19..W18    | FSM state debug                              |
+| File | TODOs | What to write |
+|---|---|---|
+| `rtl/vending_fsmd.v` | 6 | **control half:** state register, next-state `case`, Moore output `case`; **data half:** `money` register, `change` register, display timer + `dtime_done` |
+| `rtl/vending_top.v` | 3 | debouncers `u_btn_d`, `u_btn_q` and `coin_pulse`/`coin_val`; four wires and the `u_fsmd` instance; the `disp_word` case |
 
-### Display Layout
-
-| Phase    | Display                          |
-|----------|----------------------------------|
-| COLLECT  | Decimal cents accumulated (e.g., `0075` for 75 cents) |
-| DISP1    | `FOOd` (literal hex word) for ~2 seconds              |
-| DISP2    | `C0xx` where `xx` is the change in cents              |
+**Work in this order:** control half, data half, then the top. Get `test-fsmd` passing before you touch the top.
 
 ---
 
-## Common Issues and Troubleshooting
+## Step 1: Vivado Project
 
-### State Register
-- **State stuck at X**: Add `localparam`s for state names and use them; don't use raw integers
-- **Doesn't reset**: Reset is synchronous -- it must be checked *inside* `always @(posedge clk)`, not `@(rst)`
-- **Stuck in WAIT**: WAIT auto-advances to COLLECT unconditionally -- no `if` is needed
+1. Create a Vivado project **outside** your repo folder, targeting the **Basys3** board.
+2. Add all of `rtl/` as **design sources**, both `tb/` files as **simulation sources**, and `constraints/basys3.xdc` as the constraint file.
 
-### Datapath
-- **Money never increments**: `coin_pulse` is a 1-cycle pulse; sample it inside the COLLECT branch only
-- **Money keeps incrementing past PRICE**: Make sure money only updates while `state == COLLECT`
-- **Change is wrong**: Latch `change <= money - PRICE` *inside* the VEND state branch, not COLLECT
-- **dtime never reaches DVAL**: Use `dtime >= DVAL - 1` for the exit condition (off-by-one is the most common bug)
+## Step 2: Control Half (guide page 1)
 
-### Top Module
-- **Undeclared identifier**: Missing wire declarations -- check bit widths (`[13:0]` for `disp_val`, `[1:0]` for `disp_mode`)
-- **Display blank or wrong**: Verify the `disp_word` mux maps each `disp_mode` value to the correct nibble layout
-- **Buttons don't register coins**: Each button needs its OWN `debounced_edge_detector` instance
-- **Wrong coin value**: The priority mux for `coin_val` must match the pulse you're combining
+Complete TODO 1–3 in `rtl/vending_fsmd.v` from the state diagram and the output table at the top of the file. Then run `vending_fsmd_tb`: every line still FAILs, but `state`, `vend` and `mode` should already match what the test expects. `money` and `change` stay `x` until Step 3.
+
+## Step 3: Data Half (guide page 2)
+
+1. Complete TODO 4–6: one `always @(posedge clk)` block per register, `rst` first, then `case (state)`. A state you don't list keeps the register's value.
+2. Run `vending_fsmd_tb`. It ends with **`ALL TESTS PASS (33/33)`**. Each `FAIL` line prints what the test expected and what your FSMD did: state, `vend`, `disp_mode`, `disp`, `money` and `change`.
+3. Commit and push. The **Test vending_fsmd** job turns green.
+
+## Step 4: Top Module (guide page 3)
+
+Complete TODO 1–3 in `rtl/vending_top.v`. Until the four FSMD wires are declared, the top doesn't compile: the given `u_bcd` and LED lines already use them.
+
+## Step 5: System Simulation (guide page 4)
+
+1. Set `vending_top_tb` as the simulation top. Vivado's default 1000 ns is not enough: type `run all` in the Tcl console (or run about 4 µs).
+2. The test presses the coin buttons for two sales and checks the 16-bit word sent to the display after each press: the running total, **FOOd**, **C0** + change, one vend pulse per sale, and the display scan. It must end with **`ALL TESTS PASS (15/15)`**.
+3. Commit and push. Both CI jobs must be green.
+
+## Step 6: Program the Board and Demo
+
+1. Right-click `vending_top` → **Set as Top**. **Generate Bitstream**, then **Program Device**.
+2. **btnN** (up) = nickel, **btnD** (left) = dime, **btnQ** (right) = quarter, **btnC** = reset.
+3. **Demo** to the instructor or TA: an exact sale (Q D N Q D → FOOd → C000), an overpay (Q Q D D D → C005), and the largest total (Q Q D D Q → C020). `led[4:2]` shows the state. `led0` (vend) is on for a single clock, too short to see.
 
 ---
 
-## What to Submit
+## Grading
 
-Demo your working hardware to the instructor during lab. Insert at least three different coin combinations (exact, overpay, and an underpay sequence followed by completion) and show the display + LED behavior.
+| Component | Points |
+|---|---|
+| `Test vending_fsmd` CI job | 35 |
+| `Test full vending system` CI job | 35 |
+| Hardware demo (instructor/TA sign-off) | 30 |
+| **Lab 10** | **100** |
 
-No code submission is required -- GitHub CI will verify your Verilog automatically when you push.
+---
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Every line says `money=x change=x` | TODO 4 and 5 are still empty, or have no `rst` branch |
+| Every line says `got ???` | the state register (TODO 1) is empty, or `rst` doesn't go to `WAIT` |
+| Stuck in WAIT | WAIT's arrow is labeled 1: no `if` |
+| "no coin_pulse: money holds" fails | money adds `coin_val` without checking `coin_pulse` |
+| Never leaves COLLECT, or leaves at 70 | compare `money` with `PRICE` using the diagram's condition |
+| "after DVAL clocks DISP1 goes to DISP2" fails | `dtime_done` must be `dtime == DVAL - 1`; or the timer isn't cleared on `dtime_done` |
+| DISP2 is too short or skipped | the timer must count in DISP1 **and** DISP2, starting from 0 in each |
+| Change is 0 or wrong | `change` loads `money - PRICE` in VEND and holds through DISP1 and DISP2 |
+| `=` vs `<=` mixed up | `=` in `always @(*)`, `<=` in `always @(posedge clk)` |
+| `Unable to bind wire ... vend` | TODO 2 in the top: declare `vend`, `disp_val`, `disp_mode`, `state_dbg` |
+| A coin shows the wrong total | `coin_val` constants, or a debouncer wired to the wrong button |
+| FOOd never appears in `vending_top_tb` | `disp_word` case, or `.DVAL(DVAL)` not passed to `u_fsmd` |
+| Change digits backwards (`c002`) | the change line of `disp_word`: tens before ones |
+| Vivado passes but CI fails | a file was not committed, or a name differs in case |

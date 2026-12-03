@@ -10,32 +10,33 @@ jobs:
   test-fsmd:
     name: Test vending_fsmd
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Icarus Verilog
         run: sudo apt-get update && sudo apt-get install -y iverilog
 
-      - name: Compile and run FSMD testbench
+      - name: FSMD unit test
         run: |
-          iverilog -g2012 -o sim.vvp \
-            rtl/vending_fsmd.v \
-            tb/vending_fsmd_tb.v
-          vvp sim.vvp | tee output.txt
+          iverilog -g2012 -o fsmd.vvp tb/vending_fsmd_tb.v rtl/vending_fsmd.v
+          vvp fsmd.vvp | tee output.txt
           grep -q "ALL TESTS PASS" output.txt
 
-  build-top:
-    name: Compile vending_top (lint check)
+  test-top:
+    name: Test full vending system
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Icarus Verilog
         run: sudo apt-get update && sudo apt-get install -y iverilog
 
-      - name: Compile full top-level
+      - name: System test (FSMD + top + display)
         run: |
-          iverilog -g2012 -o top.vvp \
+          iverilog -g2012 -o sim.vvp \
+            tb/vending_top_tb.v \
             rtl/vending_top.v \
             rtl/vending_fsmd.v \
             rtl/debounced_edge_detector.v \
@@ -46,3 +47,5 @@ jobs:
             rtl/anode_decode.v \
             rtl/digit_mux.v \
             rtl/hex_to_7seg.v
+          vvp sim.vvp | tee output.txt
+          grep -q "ALL TESTS PASS" output.txt
